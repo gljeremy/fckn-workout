@@ -36,4 +36,4 @@ npm run lint
 
 ## Deploying
 
-A Docker image builds the site and serves it from nginx under `/fckn-workout/` (`Dockerfile`, `nginx.conf`, `compose.yml`), with `/fckn-workout/health` for health checks. It joins an existing external Docker network that the proxy is also on.
+The Vite build uses the fixed public base `/fckn-workout/`. The Docker image (`Dockerfile`, `nginx.conf`, `compose.yml`) serves the built site at nginx's root, so it expects a reverse proxy in front that strips `/fckn-workout` before forwarding requests, including asset requests. `GET /health` returns `200 ok` for health checks. `compose.yml` joins an existing external Docker network that the proxy is also on.
