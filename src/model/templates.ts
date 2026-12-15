@@ -1,4 +1,5 @@
-import type { DayKind, Focus, Gear, Goal, Level, Pattern, Role, Setup, Slot, TemplateDay } from './types';
+import { bar, option, type Equipment } from './exercises';
+import type { DayKind, Focus, Gear, Goal, Level, Pattern, Role, RpSpec, Setup, Slot, TemplateDay } from './types';
 
 export interface Template {
   id: string;
@@ -14,9 +15,19 @@ export interface Template {
   /** Gear it can't do without. */
   requires?: Gear[];
   nativeSetup?: Setup;
+  /**
+   * Runs on the RP Hypertrophy v4 model (src/model/rp.ts): mesocycles of a start
+   * week, repeatable accumulation weeks and a deload, with sets adjusted by
+   * in-workout ratings.
+   */
+  hypertrophy?: boolean;
   /** Muscles it gives extra work to. */
   emphasis?: Focus[];
-  /** Session length it's written for, in minutes. */
+  /**
+   * Session length it's written for, in minutes. For hypertrophy routines, the
+   * week 1 length from new to seasoned lifters once weekly volume targets are met
+   * (sessions grow from there as ratings add sets).
+   */
   minutes: [number, number];
   /** Progression in a sentence, for the details panel. */
   progression: string;
@@ -24,6 +35,17 @@ export interface Template {
 }
 
 const s = (pattern: Pattern, role: Role, prio: number): Slot => ({ pattern, role, prio });
+/**
+ * A slot that asks for one exercise by name, falling back to the pattern when
+ * the lifter's gear or answers rule it out.
+ */
+const x = (
+  pattern: Pattern,
+  role: Role,
+  prio: number,
+  [name, equipment, lb, muscle, extra]: [string, Equipment, number, Focus, Parameters<typeof option>[4]?],
+  rp: [number, number, RpSpec['by']],
+): Slot => ({ pattern, role, prio, pick: option(name, equipment, lb, muscle, extra), rp: { lo: rp[0], hi: rp[1], by: rp[2] } });
 const day = (name: string, kind: DayKind, ...slots: Slot[]): TemplateDay => ({ name, kind, slots });
 
 const anyGear: Record<Setup, number> = { gym: 1, homeBarbell: 0.9, dumbbells: 0.75, kettlebell: 0.55, bodyweight: 0.5 };
@@ -34,6 +56,8 @@ const LP = 'Add weight every session you hit all your reps; new lifters move fas
 const DP = 'Work up through the rep range, then add weight and start again at the bottom.';
 const MIX = 'Heavy lifts add weight when you hit the top of a low rep range; the rest work up a higher range.';
 const REPS = 'Add a rep each time you hit them all; switch to a harder version when it gets easy.';
+const RP =
+  'Mesocycles: a start week, accumulation weeks you repeat as reps in reserve fall from 3 to 0 and your ratings add sets, then a deload.';
 
 export const TEMPLATES: Template[] = [
   {
@@ -55,6 +79,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: 'fullbody-hyp-3',
+    hypertrophy: true,
     name: 'Full Body Builder',
     tagline: 'Every muscle three times a week, with room for the small ones.',
     split: 'Full body ×3',
@@ -62,8 +87,8 @@ export const TEMPLATES: Template[] = [
     goals: { muscle: 1, both: 0.8, fitness: 0.75, strength: 0.55 },
     levels: { new: 0.75, some: 1, seasoned: 0.7 },
     setups: anyGear,
-    minutes: [50, 75],
-    progression: DP,
+    minutes: [80, 115],
+    progression: RP,
     week: [
       day('Full Body 1', 'full', s('squat', 'main', 10), s('hpush', 'main', 9), s('hpull', 'second', 8), s('ham', 'acc', 5), s('lateral', 'acc', 4), s('biceps', 'acc', 3), s('calf', 'acc', 1)),
       day('Full Body 2', 'full', s('hinge', 'main', 10), s('vpush', 'main', 9), s('vpull', 'second', 8), s('single', 'acc', 5), s('chestIso', 'acc', 4), s('triceps', 'acc', 3), s('core', 'core', 2)),
@@ -106,6 +131,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: 'ul-hyp-4',
+    hypertrophy: true,
     name: 'Upper / Lower Hypertrophy',
     tagline: 'Each muscle twice a week, in the rep ranges that build size.',
     split: 'Upper / lower',
@@ -113,8 +139,8 @@ export const TEMPLATES: Template[] = [
     goals: { muscle: 1, both: 0.8, fitness: 0.65, strength: 0.55 },
     levels: { new: 0.65, some: 1, seasoned: 0.9 },
     setups: anyGear,
-    minutes: [55, 80],
-    progression: DP,
+    minutes: [60, 85],
+    progression: RP,
     week: [
       day('Upper A', 'upper', s('hpush', 'main', 10), s('hpull', 'main', 9), s('ipush', 'second', 7), s('vpull', 'second', 7), s('lateral', 'acc', 5), s('biceps', 'acc', 3), s('triceps', 'acc', 3)),
       day('Lower A', 'lower', s('squat', 'main', 10), s('hingeAcc', 'second', 8), s('quad', 'acc', 5), s('ham', 'acc', 5), s('calf', 'acc', 2), s('core', 'core', 3)),
@@ -143,6 +169,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: 'ppl-3',
+    hypertrophy: true,
     name: 'Push Pull Legs',
     tagline: 'One push, one pull and one leg day. Simple and focused.',
     split: 'Push / pull / legs',
@@ -150,8 +177,8 @@ export const TEMPLATES: Template[] = [
     goals: { muscle: 0.9, both: 0.65, fitness: 0.6, strength: 0.55 },
     levels: { new: 0.8, some: 0.9, seasoned: 0.5 },
     setups: anyGear,
-    minutes: [50, 75],
-    progression: DP,
+    minutes: [80, 100],
+    progression: RP,
     week: [
       day('Push', 'push', s('hpush', 'main', 10), s('vpush', 'second', 8), s('ipush', 'second', 6), s('lateral', 'acc', 5), s('triceps', 'acc', 4), s('chestIso', 'acc', 2)),
       day('Pull', 'pull', s('vpull', 'main', 10), s('hpull', 'main', 9), s('rear', 'acc', 6), s('biceps', 'acc', 5), s('hingeAcc', 'second', 4), s('core', 'core', 2)),
@@ -159,27 +186,68 @@ export const TEMPLATES: Template[] = [
     ],
   },
   {
+    // Built from RP Hypertrophy v4 Template, 6-Day PPL
+    // (https://www.liftosaur.com/p/dfcce6f1): same days, exercises, order, rep
+    // ranges and progression types; other gear falls back by movement pattern.
+    // Unlike RP's two sets everywhere, week 1 volume comes from weekly targets
+    // per muscle (src/model/volume.ts).
     id: 'ppl-6',
+    hypertrophy: true,
     name: 'Push Pull Legs ×2',
-    tagline: 'The classic six-day split. Lots of volume, every muscle twice.',
+    tagline: 'Six days, every muscle twice. Volume climbs with your feedback, then a deload.',
     split: 'Push / pull / legs ×2',
     days: 6,
     goals: { muscle: 1, both: 0.75, strength: 0.55, fitness: 0.5 },
     levels: { new: 0.3, some: 0.9, seasoned: 1 },
     setups: gymGear,
-    minutes: [50, 80],
-    progression: DP,
+    minutes: [50, 65],
+    progression: RP,
     week: [
-      day('Push 1', 'push', s('hpush', 'main', 10), s('vpush', 'second', 8), s('ipush', 'second', 6), s('lateral', 'acc', 5), s('triceps', 'acc', 4)),
-      day('Pull 1', 'pull', s('vpull', 'main', 10), s('hpull', 'second', 9), s('rear', 'acc', 6), s('biceps', 'acc', 5), s('core', 'core', 3)),
-      day('Legs 1', 'legs', s('squat', 'main', 10), s('hingeAcc', 'second', 9), s('quad', 'acc', 6), s('ham', 'acc', 5), s('calf', 'acc', 3)),
-      day('Push 2', 'push', s('vpush', 'main', 10), s('ipush', 'second', 8), s('chestIso', 'acc', 6), s('lateral', 'acc', 5), s('triceps', 'acc', 4)),
-      day('Pull 2', 'pull', s('hpull', 'main', 10), s('vpull', 'second', 9), s('rear', 'acc', 6), s('biceps', 'acc', 5), s('core', 'core', 3)),
-      day('Legs 2', 'legs', s('hinge', 'main', 10), s('single', 'second', 9), s('glute', 'acc', 6), s('quad', 'acc', 5), s('calf', 'acc', 3)),
+      day('Push A', 'push',
+        x('ipush', 'main', 10, ['Incline Bench Press', 'dumbbell', 20, 'chest', { compound: true }], [5, 10, 'weight']),
+        x('chestIso', 'acc', 7, ['Chest Fly', 'leverageMachine', 50, 'chest'], [8, 12, 'reps']),
+        x('vpush', 'second', 8, ['Shoulder Press', 'dumbbell', 15, 'shoulders', { compound: true, avoid: 'overhead' }], [8, 12, 'reps']),
+        x('lateral', 'acc', 5, ['Lateral Raise', 'cable', 10, 'shoulders'], [10, 15, 'reps']),
+        x('triceps', 'acc', 4, ['Triceps Extension', 'cable', 30, 'arms'], [10, 15, 'reps']),
+        x('core', 'core', 2, ['Sit Up', 'bodyweight', 0, 'core'], [10, 15, 'reps'])),
+      day('Pull A', 'pull',
+        x('vpull', 'main', 10, ['Pull Up', 'bodyweight', 0, 'back', { compound: true, ...bar, minLevel: 'some' }], [5, 10, 'reps']),
+        x('hpull', 'second', 9, ['Seated Row', 'cable', 70, 'back', { compound: true }], [5, 10, 'weight']),
+        x('rear', 'acc', 6, ['Face Pull', 'cable', 30, 'shoulders'], [10, 15, 'reps']),
+        x('biceps', 'acc', 5, ['Hammer Curl', 'cable', 30, 'arms'], [8, 12, 'reps']),
+        x('biceps', 'acc', 4, ['Bicep Curl', 'cable', 30, 'arms'], [10, 15, 'reps'])),
+      day('Legs A', 'legs',
+        x('squat', 'main', 10, ['Squat', 'barbell', 65, 'legs', { compound: true, avoid: 'barbellSquat' }], [5, 10, 'weight']),
+        x('quad', 'second', 8, ['Leg Press', 'leverageMachine', 140, 'legs', { compound: true }], [8, 12, 'weight']),
+        x('calf', 'acc', 3, ['Calf Press on Leg Press', 'leverageMachine', 140, 'legs'], [8, 12, 'weight']),
+        x('ham', 'acc', 6, ['Seated Leg Curl', 'leverageMachine', 50, 'legs'], [12, 17, 'reps']),
+        x('glute', 'acc', 4, ['Hip Abductor', 'leverageMachine', 70, 'glutes'], [10, 15, 'reps']),
+        x('core', 'core', 2, ['Flat Leg Raise', 'bodyweight', 0, 'core'], [8, 12, 'reps'])),
+      day('Push B', 'push',
+        x('ipush', 'main', 10, ['Incline Chest Press', 'dumbbell', 20, 'chest', { compound: true }], [8, 12, 'weight']),
+        x('chestIso', 'acc', 7, ['Chest Fly', 'leverageMachine', 50, 'chest'], [12, 15, 'reps']),
+        x('triceps', 'second', 6, ['Triceps Dip', 'bodyweight', 0, 'arms', { minLevel: 'some' }], [8, 12, 'weight']),
+        x('triceps', 'acc', 4, ['Triceps Extension', 'dumbbell', 20, 'arms'], [12, 17, 'reps']),
+        x('lateral', 'second', 5, ['Upright Row', 'barbell', 45, 'shoulders', { compound: true }], [8, 12, 'weight']),
+        x('lateral', 'acc', 5, ['Lateral Raise', 'dumbbell', 10, 'shoulders'], [12, 17, 'reps'])),
+      day('Pull B', 'pull',
+        x('hpull', 'main', 10, ['Seated Row', 'leverageMachine', 70, 'back', { compound: true }], [10, 15, 'weight']),
+        x('vpull', 'second', 9, ['Lat Pulldown', 'cable', 70, 'back', { compound: true }], [10, 15, 'weight']),
+        x('biceps', 'acc', 6, ['Preacher Curl', 'ezbar', 35, 'arms'], [10, 15, 'reps']),
+        x('biceps', 'acc', 4, ['Hammer Curl', 'dumbbell', 15, 'arms'], [12, 17, 'reps']),
+        x('rear', 'acc', 5, ['Reverse Fly', 'leverageMachine', 40, 'shoulders'], [12, 17, 'reps']),
+        x('core', 'core', 2, ['Hanging Knee Raise', 'bodyweight', 0, 'core', bar], [12, 17, 'reps'])),
+      day('Legs B', 'legs',
+        x('hingeAcc', 'main', 10, ['Romanian Deadlift', 'barbell', 75, 'glutes', { compound: true }], [5, 10, 'weight']),
+        x('glute', 'second', 9, ['Hip Thrust', 'barbell', 95, 'glutes', { compound: true }], [8, 12, 'weight']),
+        x('calf', 'acc', 4, ['Standing Calf Raise', 'leverageMachine', 90, 'legs'], [10, 15, 'weight']),
+        x('calf', 'acc', 3, ['Seated Calf Raise', 'leverageMachine', 70, 'legs'], [12, 17, 'weight']),
+        x('quad', 'acc', 6, ['Leg Extension', 'leverageMachine', 50, 'legs'], [12, 17, 'reps'])),
     ],
   },
   {
     id: 'ppl-ul-5',
+    hypertrophy: true,
     name: 'Push Pull Legs + Upper Lower',
     tagline: 'Five days that hit everything about twice. A good middle ground.',
     split: 'PPL, then upper / lower',
@@ -187,8 +255,8 @@ export const TEMPLATES: Template[] = [
     goals: { muscle: 1, both: 0.9, strength: 0.65, fitness: 0.55 },
     levels: { new: 0.35, some: 1, seasoned: 0.9 },
     setups: gymGear,
-    minutes: [50, 75],
-    progression: DP,
+    minutes: [50, 70],
+    progression: RP,
     week: [
       day('Push', 'push', s('hpush', 'main', 10), s('vpush', 'second', 8), s('chestIso', 'acc', 6), s('lateral', 'acc', 5), s('triceps', 'acc', 4)),
       day('Pull', 'pull', s('vpull', 'main', 10), s('hpull', 'second', 9), s('rear', 'acc', 6), s('biceps', 'acc', 5)),
@@ -199,6 +267,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: 'bodypart-5',
+    hypertrophy: true,
     name: 'Body-Part Split',
     tagline: 'One big muscle group a day, worked hard.',
     split: 'Chest / back / legs / shoulders / arms',
@@ -207,8 +276,8 @@ export const TEMPLATES: Template[] = [
     levels: { new: 0.4, some: 0.8, seasoned: 0.85 },
     setups: gymGear,
     emphasis: ['chest', 'arms', 'shoulders'],
-    minutes: [45, 75],
-    progression: DP,
+    minutes: [50, 60],
+    progression: RP,
     week: [
       day('Chest', 'push', s('hpush', 'main', 10), s('ipush', 'second', 9), s('chestIso', 'acc', 7), s('triceps', 'acc', 4), s('core', 'core', 2)),
       day('Back', 'pull', s('vpull', 'main', 10), s('hpull', 'main', 9), s('hpull', 'second', 6), s('rear', 'acc', 5), s('biceps', 'acc', 3)),
@@ -219,6 +288,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: 'chestback-6',
+    hypertrophy: true,
     name: 'Chest and Back, Shoulders and Arms, Legs ×2',
     tagline: 'Paired muscle days, twice a week. For people who love the gym.',
     split: 'Chest+back / shoulders+arms / legs ×2',
@@ -227,8 +297,8 @@ export const TEMPLATES: Template[] = [
     levels: { new: 0.2, some: 0.7, seasoned: 1 },
     setups: gymGear,
     emphasis: ['chest', 'back', 'arms'],
-    minutes: [60, 90],
-    progression: DP,
+    minutes: [45, 55],
+    progression: RP,
     week: [
       day('Chest and Back 1', 'chestBack', s('hpush', 'main', 10), s('hpull', 'main', 10), s('ipush', 'second', 7), s('vpull', 'second', 7), s('chestIso', 'acc', 4)),
       day('Shoulders and Arms 1', 'arms', s('vpush', 'main', 10), s('lateral', 'acc', 8), s('biceps', 'acc', 7), s('triceps', 'acc', 7), s('rear', 'acc', 4)),
@@ -328,6 +398,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: 'glutes-legs-4',
+    hypertrophy: true,
     name: 'Glutes and Legs Focus',
     tagline: 'Two lower days built around glutes and legs, two lighter upper days.',
     split: 'Lower / upper, lower-body bias',
@@ -336,8 +407,8 @@ export const TEMPLATES: Template[] = [
     levels: { new: 0.7, some: 1, seasoned: 0.85 },
     setups: anyGear,
     emphasis: ['glutes', 'legs'],
-    minutes: [45, 75],
-    progression: DP,
+    minutes: [55, 70],
+    progression: RP,
     week: [
       day('Glutes', 'lower', s('glute', 'main', 10), s('hingeAcc', 'second', 9), s('single', 'acc', 7), s('glute', 'acc', 5), s('core', 'core', 3)),
       day('Upper', 'upper', s('hpush', 'second', 10), s('hpull', 'second', 9), s('vpull', 'second', 7), s('lateral', 'acc', 5), s('triceps', 'acc', 3)),
@@ -347,6 +418,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: 'upper-focus-4',
+    hypertrophy: true,
     name: 'Upper Body Emphasis',
     tagline: 'Three upper days for chest, back, shoulders and arms, one leg day.',
     split: 'Upper ×3 / lower ×1',
@@ -355,8 +427,8 @@ export const TEMPLATES: Template[] = [
     levels: { new: 0.55, some: 0.95, seasoned: 0.85 },
     setups: anyGear,
     emphasis: ['chest', 'back', 'shoulders', 'arms'],
-    minutes: [45, 75],
-    progression: DP,
+    minutes: [55, 75],
+    progression: RP,
     week: [
       day('Chest and Back', 'chestBack', s('hpush', 'main', 10), s('hpull', 'main', 9), s('ipush', 'second', 7), s('vpull', 'second', 7), s('chestIso', 'acc', 4)),
       day('Legs', 'legs', s('squat', 'main', 10), s('hingeAcc', 'second', 9), s('single', 'acc', 5), s('calf', 'acc', 3), s('core', 'core', 3)),
@@ -385,6 +457,7 @@ export const TEMPLATES: Template[] = [
   },
   {
     id: 'dumbbell-4',
+    hypertrophy: true,
     nativeSetup: 'dumbbells',
     name: 'Dumbbell Upper / Lower',
     tagline: 'Four days of dumbbell work, split by upper and lower body.',
@@ -394,8 +467,8 @@ export const TEMPLATES: Template[] = [
     levels: { new: 0.7, some: 1, seasoned: 0.75 },
     setups: { dumbbells: 1, homeBarbell: 0.6, gym: 0.45, kettlebell: 0, bodyweight: 0 },
     requires: ['dumbbell'],
-    minutes: [45, 70],
-    progression: DP,
+    minutes: [70, 95],
+    progression: RP,
     week: [
       day('Upper A', 'upper', s('hpush', 'main', 10), s('hpull', 'main', 9), s('vpush', 'second', 7), s('lateral', 'acc', 5), s('biceps', 'acc', 3), s('triceps', 'acc', 3)),
       day('Lower A', 'lower', s('squat', 'main', 10), s('hingeAcc', 'second', 9), s('single', 'acc', 6), s('calf', 'acc', 3), s('core', 'core', 3)),

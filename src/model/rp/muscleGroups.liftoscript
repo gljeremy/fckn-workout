@@ -1,0 +1,37 @@
+///***Muscle Group IDs***/
+/// 01 => Chest
+/// 02 => Delts
+/// 03 => Traps
+/// 04 => Triceps
+/// 05 => Back
+/// 06 => Biceps
+/// 07 => Abs
+/// 08 => Quads
+/// 09 => Glutes
+/// 10 => Hamstrings
+/// 11 => Calves
+/// 12 => NeckFlexors
+/// 13 => NeckExtensors
+/// 14 => ForearmFlexors
+/// 15 => ForearmExtensors
+/// 16 => ForearmRotators
+/// 17 => LowBack
+/// 18 => Tibialis
+
+/// Full tag is created by combining digits from:
+/// Day (1-2 digits) & Muscle Group ID (2-digits) & Index (2 digits, 0-based)
+/// to create 5-6 digit long unique tag.
+///
+/// Ex:
+/// 3 Quad exercises on day 4 would have tags:
+/// 040600, 040601, 040602 like so:
+///
+/// Squat, Barbell / id: tags(40600) / ...
+/// Split Squat, Dumbbell / id: tags(40601) / ...
+/// Leg Extension, Leverage Machine / id: tags(40602) / ...
+///
+/// 04 => 4th day of week
+/// 06 => Quads Muscle Group ID
+/// 00, 01, 02 => Index/count of exercise for muscle group in that day, starting at 00.
+
+///*****PROGRAM LOGIC*****///

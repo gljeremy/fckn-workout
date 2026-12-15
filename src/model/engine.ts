@@ -1,6 +1,7 @@
 import { PATTERNS, fullName, type Option } from './exercises';
 import { TEMPLATES, type Template } from './templates';
-import type { Answers, DayKind, Focus, Gear, Goal, Level, Pattern, Role, Setup, Slot, Units } from './types';
+import type { Answers, DayKind, Focus, Gear, Goal, Level, Pattern, Role, RpSpec, Setup, Slot, Units } from './types';
+import { balanceVolume, weeklyTargets } from './volume';
 
 export const SETUP_GEAR: Record<Setup, Gear[]> = {
   gym: ['barbell', 'dumbbell', 'cable', 'leverageMachine', 'bodyweight', 'kettlebell', 'band', 'ezbar', 'trapbar', 'bar', 'bench', 'box', 'parallelBars', 'abWheel', 'anchor', 'rack', 'preacherBench'],
@@ -65,7 +66,7 @@ export function scoreTemplate(t: Template, a: Answers): Match {
   const level = a.level ? t.levels[a.level] : 0.75;
   const setup = a.setup ? t.setups[a.setup] : 0.75;
   const focus = a.focus?.length ? focusFit(t, a.focus) : t.emphasis ? 0.6 : 0.75;
-  const time = a.minutes != null ? timeFit(t, a.minutes) : 0.75;
+  const time = a.minutes != null ? timeFit(t, a) : 0.75;
   const score = Math.round(100 * (0.34 * goal + 0.2 * level + 0.18 * setup + 0.14 * focus + 0.14 * time));
 
   if (a.goal && goal >= 0.85) reasons.push(`Written for ${GOAL_WORDS[a.goal]}.`);
@@ -73,7 +74,9 @@ export function scoreTemplate(t: Template, a: Answers): Match {
   if (a.days != null && !excluded) reasons.push(`${t.days} days a week, as you asked.`);
   if (a.setup && setup >= 0.9) reasons.push(`Made for ${SETUP_WORDS[a.setup]}.`);
   if (a.focus?.length && t.emphasis && focusFit(t, a.focus) >= 0.75) reasons.push('Extra work for the muscles you picked.');
-  if (a.minutes != null && time >= 0.9) reasons.push(`Fits a ${a.minutes >= 90 ? '90+' : a.minutes}-minute session.`);
+  // A hypertrophy routine only "fits" when even its longest late-block day does, so this never sits beside the over-time warning.
+  const fits = t.hypertrophy ? a.minutes != null && overTime(buildRoutine(t, a), a.minutes) <= 0 : time >= 0.9;
+  if (a.minutes != null && fits) reasons.push(`Fits a ${a.minutes >= 90 ? '90+' : a.minutes}-minute session.`);
   return { template: t, score, excluded, reasons };
 }
 
@@ -84,7 +87,15 @@ function focusFit(t: Template, focus: Focus[]): number {
   return hits === 0 ? 0.2 : 0.75 + 0.25 * (hits / focus.length);
 }
 
-function timeFit(t: Template, minutes: number): number {
+function timeFit(t: Template, a: Answers): number {
+  const minutes = a.minutes!;
+  // Hypertrophy routines keep their volume however long that takes, so judge the
+  // week 1 sessions this lifter would really get (90 means "90 or more"). Volume
+  // comes first, so this only nudges the ranking; the results warn about the rest.
+  if (t.hypertrophy) {
+    const over = sessionMinutes(buildRoutine(t, a)) - minutes - 5;
+    return minutes >= 90 || over <= 0 ? 1 : Math.max(0.3, 1 - over / 40);
+  }
   const [lo, hi] = t.minutes;
   if (minutes >= lo && minutes <= hi) return 1;
   const off = minutes < lo ? lo - minutes : minutes - hi;
@@ -133,6 +144,8 @@ export interface BuiltExercise {
   role: Role;
   label?: string;
   rx: Prescription;
+  /** Rep range and progression type, for routines on the RP hypertrophy model. */
+  rp?: RpSpec;
 }
 
 export interface BuiltDay {
@@ -191,11 +204,15 @@ function increment(a: Required<Answers>, big: boolean): string {
   return big ? '10lb' : '5lb';
 }
 
-/** Rest between sets, in seconds: long for heavy strength work, short for pump and conditioning. */
+/**
+ * Rest between sets, in seconds: long for heavy strength work, short for conditioning.
+ * For muscle, nothing under 90 s on lifts: growth is a little better past 60 s
+ * (Singer et al. 2024), and heavy compounds need longer to keep their reps up.
+ */
 const REST: Record<Goal, Record<Role, number>> = {
   strength: { main: 180, second: 120, acc: 75, core: 60, cond: 45 },
   both: { main: 150, second: 105, acc: 75, core: 60, cond: 45 },
-  muscle: { main: 120, second: 90, acc: 60, core: 45, cond: 45 },
+  muscle: { main: 150, second: 120, acc: 90, core: 60, cond: 45 },
   fitness: { main: 90, second: 75, acc: 60, core: 45, cond: 30 },
 };
 
@@ -264,6 +281,53 @@ export function prescribe(option: Option, pattern: Pattern, role: Role, a: Requi
   };
 }
 
+/** RP defaults by role when a slot doesn't name its own rep range. */
+const RP_DEFAULT: Record<Role, RpSpec> = {
+  main: { lo: 5, hi: 10, by: 'weight' },
+  second: { lo: 8, hi: 12, by: 'weight' },
+  acc: { lo: 10, hi: 15, by: 'reps' },
+  core: { lo: 10, hi: 15, by: 'reps' },
+  cond: { lo: 12, hi: 15, by: 'reps' },
+};
+/**
+ * Top of the range for exercises with no load to add: the script's own ceiling
+ * for hypertrophy. Once reps pass the top by a full range it stops asking for
+ * one more, so a narrow range would stall a strong lifter within weeks.
+ */
+const RP_REPS_ONLY_MAX = 30;
+/** Fewest sets per exercise in week 1 of an RP mesocycle; weekly targets and ratings add more. */
+export const RP_START_SETS = 2;
+
+/**
+ * Week 1 of an RP mesocycle: two sets to start (src/model/volume.ts tops them
+ * up to each muscle's weekly target), the first in
+ * the target rep range and the rest at five or more. Unloaded exercises
+ * progress by reps only, since there's no load to add; outside a full gym that
+ * includes the reference program's own bodyweight picks (no dip belt at home).
+ */
+export function prescribeRp(option: Option, role: Role, a: Required<Answers>, extraSets = 0, spec?: RpSpec): [Prescription, RpSpec] {
+  const weight = startingWeight(option, role, a);
+  const base = spec ?? RP_DEFAULT[role];
+  // In a gym a named pick keeps its own progression (weighted pull-ups and dips add load).
+  const repsOnly = weight == null && (!spec || a.setup !== 'gym');
+  const rp: RpSpec = repsOnly ? { ...base, hi: Math.max(base.hi, RP_REPS_ONLY_MAX), by: 'reps', repsOnly } : base;
+  const sets = RP_START_SETS + extraSets;
+  let rest = REST.muscle[role];
+  if (weight == null) rest = Math.min(rest, 90);
+  return [
+    {
+      sets: `${sets}x${rp.lo}-${rp.hi}`,
+      setCount: sets,
+      // Time it at the usual range: few lifters reach the reps-only ceiling.
+      maxReps: base.hi,
+      repsText: `${rp.lo}-${rp.hi} reps`,
+      weight: weight == null ? undefined : { value: weight, units: a.units },
+      rest,
+    },
+    rp,
+  ];
+}
+
 /** Muscles each pattern counts toward, for focus answers. */
 const FOCUS_PATTERNS: Record<Focus, Pattern[]> = {
   chest: ['hpush', 'ipush', 'chestIso'],
@@ -302,6 +366,8 @@ const isLowerFocus = (f: Focus) => f === 'legs' || f === 'glutes';
 
 const ROLE_LABEL: Record<Role, string> = { main: 'heavy', second: 'volume', acc: 'light', core: 'core', cond: 'finisher' };
 
+const duration = (e: BuiltExercise) => minutesFor(e.rx, e.option.unilateral);
+
 /** Minutes for an exercise, the way Liftosaur estimates it (src/models/workoutTimeEstimate.ts). */
 export function minutesFor(rx: Prescription, unilateral = false): number {
   const work = (rx.hold ?? rx.maxReps * SECONDS_PER_REP) * (unilateral ? 2 : 1);
@@ -312,7 +378,10 @@ export function buildRoutine(template: Template, answers: Answers): Routine {
   const a = withDefaults(answers);
   const budget = a.minutes - WARMUP_MINUTES;
   const gear = SETUP_GEAR[a.setup].filter((g) => !template.nativeSetup || SETUP_GEAR[template.nativeSetup].includes(g));
-  const eligible = (pattern: Pattern) => optionsFor(pattern, a).filter((o) => o.needs.every((g) => gear.includes(g)));
+  const rpModel = !!template.hypertrophy;
+  const fits = (o: Option) => allowed(o, a) && o.needs.every((g) => gear.includes(g)) && !(rpModel && o.hold);
+  // The RP script counts reps, so timed holds sit out hypertrophy routines.
+  const eligible = (pattern: Pattern) => optionsFor(pattern, a).filter(fits);
   const used = new Map<string, number>(); // option name → times used this week
   const firstScheme = new Map<string, string>(); // exercise → its first prescription
 
@@ -332,19 +401,26 @@ export function buildRoutine(template: Template, answers: Answers): Routine {
     const order: number[] = [];
     const add = (slot: Slot, i: number) => {
       // Never the same exercise twice in one day.
-      const options = eligible(slot.pattern).filter(
-        (o) => !candidates.some((c) => fullName(c.option) === fullName(o)),
-      );
-      if (!options.length) return;
+      const fresh = (o: Option) => !candidates.some((c) => fullName(c.option) === fullName(o));
+      const picked = slot.pick && fits(slot.pick) && fresh(slot.pick) ? slot.pick : undefined;
+      const options = eligible(slot.pattern).filter(fresh);
+      if (!picked && !options.length) return;
       // Main lifts stay the same all week; everything else rotates for variety.
       const option =
-        slot.role === 'main'
+        picked ??
+        (slot.role === 'main'
           ? options[0]
           : (options.find((o) => !used.has(fullName(o))) ??
-            [...options].sort((x, y) => (used.get(fullName(x)) ?? 0) - (used.get(fullName(y)) ?? 0))[0]);
+            [...options].sort((x, y) => (used.get(fullName(x)) ?? 0) - (used.get(fullName(y)) ?? 0))[0]));
       const focused = a.focus.some((f) => FOCUS_PATTERNS[f].includes(slot.pattern));
-      const rx = prescribe(option, slot.pattern, slot.role, a, focused ? 1 : 0);
-      candidates.push({ option, pattern: slot.pattern, role: slot.role, rx });
+      if (rpModel) {
+        // Focus muscles get their extra sets from higher weekly targets (src/model/volume.ts).
+        const [rx, rp] = prescribeRp(option, slot.role, a, 0, picked ? slot.rp : undefined);
+        candidates.push({ option, pattern: slot.pattern, role: slot.role, rx, rp });
+      } else {
+        const rx = prescribe(option, slot.pattern, slot.role, a, focused ? 1 : 0);
+        candidates.push({ option, pattern: slot.pattern, role: slot.role, rx });
+      }
       // Focus muscles' exercises are the last to go when time runs short.
       order.push(slot.prio + (focused ? 4.5 : 0) + (slots.length - i) * 0.01);
     };
@@ -355,8 +431,13 @@ export function buildRoutine(template: Template, answers: Answers): Routine {
       add({ pattern: p, role: p === 'core' ? 'core' : p === 'cond' ? 'cond' : 'acc', prio: 0.5 }, slots.length);
     }
 
+    // Hypertrophy routines put weekly volume ahead of session length: nothing is
+    // trimmed, and the results show how long the sessions really run.
+    if (rpModel) {
+      for (const e of candidates) used.set(fullName(e.option), (used.get(fullName(e.option)) ?? 0) + 1);
+      return { name: d.name, kind: d.kind, exercises: candidates, minutes: 0 };
+    }
     const byPrio = candidates.map((c, i) => ({ c, p: order[i], i })).sort((x, y) => x.p - y.p);
-    const duration = (e: BuiltExercise) => minutesFor(e.rx, e.option.unilateral);
     let total = candidates.reduce((sum, e) => sum + duration(e), 0);
     for (const { c } of byPrio) {
       const floor = c.role === 'main' ? 3 : 2;
@@ -379,12 +460,17 @@ export function buildRoutine(template: Template, answers: Answers): Routine {
     for (const e of exercises) used.set(fullName(e.option), (used.get(fullName(e.option)) ?? 0) + 1);
     return { name: d.name, kind: d.kind, exercises, minutes: Math.round(total) };
   });
+  if (rpModel) {
+    balanceVolume(days, weeklyTargets(days, a.level, a.focus, template.emphasis));
+    for (const d of days) d.minutes = Math.round(d.exercises.reduce((sum, e) => sum + duration(e), 0));
+  }
 
   // The same exercise with a different prescription on another day needs its
   // own label, or Liftosaur would share (and clash on) one progression.
+  // RP routines label every exercise by day and muscle instead (src/model/rp.ts).
   const labels = new Map<string, string>(); // exercise + scheme → label
   const taken = new Set<string>();
-  for (const d of days) {
+  for (const d of rpModel ? [] : days) {
     for (const e of d.exercises) {
       const key = fullName(e.option);
       const scheme = `${e.rx.sets}|${e.rx.weight?.value ?? ''}|${e.rx.progress ?? ''}`;
@@ -419,4 +505,25 @@ export function weeklySets(r: Routine): Record<Focus, number> {
 /** Average session length including the five warm-up minutes. */
 export function sessionMinutes(r: Routine): number {
   return Math.round(r.days.reduce((s, d) => s + d.minutes, 0) / r.days.length) + WARMUP_MINUTES;
+}
+
+/**
+ * The longest session late in a hypertrophy block, warm-up included: ratings
+ * usually add about a set per exercise by the last hard week. An estimate, not a promise.
+ */
+export function lateBlockMinutes(r: Routine): number {
+  const more = (e: BuiltExercise) => duration({ ...e, rx: { ...e.rx, setCount: e.rx.setCount + 1 } });
+  return Math.round(Math.max(...r.days.map((d) => d.exercises.reduce((t, e) => t + more(e), 0)))) + WARMUP_MINUTES;
+}
+
+/** "90" in the quiz means 90 or more; past this, even that answer gets a note. */
+export const LONG_SESSION = 120;
+
+/**
+ * Minutes the longest late-block session runs past the time asked for (5 minutes'
+ * grace), or 0 or less when it fits. The one measure behind a hypertrophy
+ * routine's time score, its "fits" reason and the results' over-time warning.
+ */
+export function overTime(r: Routine, minutes: number): number {
+  return lateBlockMinutes(r) - (minutes >= 90 ? LONG_SESSION : minutes + 5);
 }
