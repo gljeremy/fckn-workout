@@ -648,6 +648,14 @@ h3 {
   text-transform: uppercase;
   color: var(--accent);
 }
+.rp-badge {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  letter-spacing: 0.02em;
+}
 .detail-body h2 {
   font-size: 26px;
   font-weight: 700;
@@ -677,6 +685,22 @@ h3 {
   font-size: 18px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.stat small {
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+.muscles .short {
+  background: var(--accent-soft);
+}
+.time-warning {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.45;
 }
 .specs {
   display: grid;

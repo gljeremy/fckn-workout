@@ -42,6 +42,7 @@ const SUPPORT: Record<string, Gear[]> = {
   'Front Squat': ['rack'],
   'Bench Press': ['bench'],
   'Incline Bench Press': ['bench'],
+  'Incline Chest Press': ['bench'],
   'Bulgarian Split Squat': ['bench'],
   'Step up': ['box'],
   'Nordic Curl': ['anchor'],
@@ -65,7 +66,8 @@ function needs(name: string, equipment: Equipment): Gear[] {
   return [equipment, ...support, ...(equipment === 'barbell' && /Bench Press/.test(name) ? ['rack' as const] : [])];
 }
 
-const o = (name: string, equipment: Equipment, lb: number, muscle: Focus, extra: Partial<Option> = {}): Option => ({
+/** An exercise option, with the gear it needs worked out from its name and equipment. */
+export const option = (name: string, equipment: Equipment, lb: number, muscle: Focus, extra: Partial<Option> = {}): Option => ({
   name,
   equipment,
   needs: needs(name, equipment),
@@ -74,7 +76,8 @@ const o = (name: string, equipment: Equipment, lb: number, muscle: Focus, extra:
   unilateral: ONE_SIDE.has(name) || (equipment === 'dumbbell' && DUMBBELL_ONE_SIDE.has(name)),
   ...extra,
 });
-const bar: Partial<Option> = { needs: ['bodyweight', 'bar'] };
+const o = option;
+export const bar: Partial<Option> = { needs: ['bodyweight', 'bar'] };
 
 /**
  * Movement patterns and the exercises that fill them, best first. The engine
@@ -125,9 +128,10 @@ export const PATTERNS: Record<Pattern, Option[]> = {
     o('Sissy Squat', 'bodyweight', 0, 'legs', { minLevel: 'some' }),
     o('Split Squat', 'bodyweight', 0, 'legs'),
   ],
+  // Seated before lying: the hip flexion stretches the hamstrings, and it grew them more (Maeo et al. 2021).
   ham: [
-    o('Lying Leg Curl', 'leverageMachine', 50, 'legs'),
     o('Seated Leg Curl', 'leverageMachine', 50, 'legs'),
+    o('Lying Leg Curl', 'leverageMachine', 50, 'legs'),
     o('Romanian Deadlift', 'dumbbell', 30, 'legs', { compound: true }),
     o('Nordic Curl', 'bodyweight', 0, 'legs', { minLevel: 'some' }),
     o('Single Leg Deadlift', 'bodyweight', 0, 'legs'),
@@ -214,10 +218,13 @@ export const PATTERNS: Record<Pattern, Option[]> = {
     o('Bicep Curl', 'barbell', 45, 'arms'),
     o('Chin Up', 'bodyweight', 0, 'arms', bar),
   ],
+  // Overhead extensions first: with the arm overhead the long head works stretched,
+  // and the triceps grew about 1.4x more than with pushdowns (Maeo et al. 2022).
   triceps: [
-    o('Triceps Pushdown', 'cable', 30, 'arms'),
-    o('Skullcrusher', 'ezbar', 35, 'arms'),
+    o('Triceps Extension', 'cable', 30, 'arms'),
     o('Triceps Extension', 'dumbbell', 20, 'arms'),
+    o('Skullcrusher', 'ezbar', 35, 'arms'),
+    o('Triceps Pushdown', 'cable', 30, 'arms'),
     o('Skullcrusher', 'barbell', 40, 'arms'),
     o('Triceps Dip', 'bodyweight', 0, 'arms', { minLevel: 'some' }),
     o('Diamond Push Up', 'bodyweight', 0, 'arms'),

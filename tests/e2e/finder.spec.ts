@@ -62,6 +62,13 @@ test('answering the quiz narrows the routines and hands the pick to Liftosaur', 
   expect(payload.program.name).toBe(`fckn workout: ${name}`);
   expect(payload.program.weeks[0].days.map((d: { name: string }) => d.name)).toEqual(days);
   for (const d of payload.program.weeks[0].days) expect(d.exerciseText).not.toMatch(/Overhead Press/);
+  // Building muscle lands on a hypertrophy routine, which runs on the RP model.
+  await expect(dialog.locator('.rp-badge')).toHaveText('Hypertrophy block');
+  // Volume comes first, so a 60-minute answer gets an honest warning about longer sessions.
+  await expect(dialog.locator('.time-warning')).toContainText('Longer than the 60 minutes you picked');
+  expect(payload.program.weeks.map((w: { name: string }) => w.name)).toEqual(['Start', 'Accumulation', 'Deload']);
+  expect(payload.program.weeks[0].days[0].exerciseText).toContain('/ ...rpHypertrophy /');
+  expect(payload.program.weeks[0].days.at(-1).exerciseText).toContain('rpHypertrophy[1-3] / used: none');
 
   // Pick another match from the list and the link follows it.
   const other = dialog.locator('.matches .match').nth(1);

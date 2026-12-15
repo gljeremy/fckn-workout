@@ -153,7 +153,7 @@ export function App() {
       </main>
 
       {open && (
-        <Results matches={matches} routines={routines} selected={open} strong={strong} onSelect={setOpen} onClose={closeResults} />
+        <Results matches={matches} routines={routines} askedMinutes={answers.minutes} selected={open} strong={strong} onSelect={setOpen} onClose={closeResults} />
       )}
     </div>
   );

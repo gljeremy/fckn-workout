@@ -1,3 +1,5 @@
+import type { Option } from './exercises';
+
 export type Goal = 'muscle' | 'strength' | 'both' | 'fitness';
 export type Level = 'new' | 'some' | 'seasoned';
 export type Setup = 'gym' | 'homeBarbell' | 'dumbbells' | 'kettlebell' | 'bodyweight';
@@ -69,6 +71,23 @@ export interface Slot {
   role: Role;
   /** Higher survives when a short session has to drop exercises. */
   prio: number;
+  /** A specific exercise to use when the lifter's gear and answers allow it. */
+  pick?: Option;
+  /** Rep range and progression for the pick, in hypertrophy (RP) routines. */
+  rp?: RpSpec;
+}
+
+/**
+ * How an exercise runs in the RP hypertrophy model: week 1 targets lo–hi reps
+ * on the first set; `weight` adds load each week (linear), `reps` works up to
+ * the top of the range before adding load (double progression).
+ */
+export interface RpSpec {
+  lo: number;
+  hi: number;
+  by: 'weight' | 'reps';
+  /** No load to add (a bodyweight stand-in): progress by reps only, never by weight. */
+  repsOnly?: boolean;
 }
 
 export interface TemplateDay {
