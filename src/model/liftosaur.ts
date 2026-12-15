@@ -1,5 +1,6 @@
 import { fullName } from './exercises';
 import type { BuiltExercise, Routine } from './engine';
+import { rpWeeks } from './rp';
 
 /**
  * Liftosaur's data version for exported programs. The app migrates older
@@ -42,15 +43,25 @@ export function dayTexts(r: Routine): string[] {
   });
 }
 
+/**
+ * The program's weeks: hypertrophy routines run on the RP model's Start,
+ * Accumulation and Deload weeks (src/model/rp.ts); the rest are one week.
+ */
+export function programWeeks(r: Routine): { name: string; description?: string; days: { name: string; exerciseText: string }[] }[] {
+  if (r.template.hypertrophy) return rpWeeks(r);
+  const texts = dayTexts(r);
+  return [{ name: 'Week 1', days: r.days.map((d, i) => ({ name: d.name, exerciseText: texts[i] })) }];
+}
+
 /** The whole program as Liftoscript, for pasting into Liftosaur's editor. */
 export function programText(r: Routine): string {
-  const texts = dayTexts(r);
-  return ['# Week 1', ...r.days.flatMap((d, i) => [`## ${d.name}`, texts[i]])].join('\n');
+  return programWeeks(r)
+    .flatMap((w) => [`# ${w.name}`, ...w.days.flatMap((d) => [`## ${d.name}`, d.exerciseText])])
+    .join('\n');
 }
 
 /** Liftosaur's "v2" export: the same shape its own web editor shares. */
 export function exportedProgram(r: Routine) {
-  const texts = dayTexts(r);
   return {
     type: 'v2' as const,
     version: LIFTOSAUR_VERSION,
@@ -58,7 +69,7 @@ export function exportedProgram(r: Routine) {
     program: {
       vtype: 'planner' as const,
       name: r.name,
-      weeks: [{ name: 'Week 1', days: r.days.map((d, i) => ({ name: d.name, exerciseText: texts[i] })) }],
+      weeks: programWeeks(r),
     },
     settings: { exercises: {}, timer: 180 },
   };

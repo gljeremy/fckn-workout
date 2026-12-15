@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { sessionMinutes, weeklySets, type Match, type Routine } from '../model/engine';
+import { lateBlockMinutes, LONG_SESSION, overTime, sessionMinutes, weeklySets, type Match, type Routine } from '../model/engine';
 import { EQUIPMENT_NAMES } from '../model/exercises';
 import { liftosaurLink, programText } from '../model/liftosaur';
+import { RP_SOURCE_URL, RP_WEEKS, type RpMuscle } from '../model/rp';
+import { muscleSets, weeklyTargets } from '../model/volume';
 import type { Focus, Goal, Level, Setup } from '../model/types';
 import { CheckIcon, CloseIcon, CopyIcon, ExternalIcon } from './Icons';
 import { KIND_LABEL } from '../model/week';
@@ -39,13 +41,15 @@ function useCopy(): [string | null, (key: string, text: string) => void] {
 interface Props {
   matches: Match[];
   routines: Map<string, Routine>;
+  /** The session length the lifter answered, if they did. */
+  askedMinutes?: number;
   selected: string;
   strong: Set<string>;
   onSelect: (id: string) => void;
   onClose: () => void;
 }
 
-export function Results({ matches, routines, selected, strong, onSelect, onClose }: Props) {
+export function Results({ matches, routines, askedMinutes, selected, strong, onSelect, onClose }: Props) {
   const match = matches.find((m) => m.template.id === selected) ?? matches[0];
   const r = routines.get(match.template.id)!;
   const t = match.template;
@@ -69,8 +73,18 @@ export function Results({ matches, routines, selected, strong, onSelect, onClose
     dialog.current?.focus();
   }, []);
 
-  const sets = weeklySets(r);
-  const topMuscles = (Object.keys(sets) as Focus[]).filter((k) => sets[k] > 0).sort((a, b) => sets[b] - sets[a]);
+  const rp = !!t.hypertrophy;
+  // Hypertrophy routines count sets per muscle the way the research does: half a set for a muscle that assists.
+  const sets: Partial<Record<string, number>> = rp ? muscleSets(r.days) : weeklySets(r);
+  const label = (k: string) => (rp ? k : MUSCLE[k as Focus]);
+  // Muscles the caps kept more than a set below their weekly target, so the shortfall is shown rather than hidden.
+  const targets: Partial<Record<string, number>> = rp ? weeklyTargets(r.days, r.answers.level, r.answers.focus, t.emphasis) : {};
+  const shortOf = (k: string) => (targets[k] != null && sets[k]! < targets[k]! - 1 ? targets[k] : undefined);
+  const topMuscles = Object.keys(sets).filter((k) => sets[k]! > 0).sort((a, b) => sets[b]! - sets[a]!);
+  const minutes = sessionMinutes(r);
+  const late = rp ? lateBlockMinutes(r) : minutes;
+  // Only against a time the lifter actually picked; 90 means "90 or more" in the quiz.
+  const long = rp && askedMinutes != null && overTime(r, askedMinutes) > 0;
   const exercisesPerWeek = r.days.reduce((s, d) => s + d.exercises.length, 0);
   const max = Math.max(...r.days.map((d) => d.minutes));
   const url = link?.id === t.id ? link.url : null;
@@ -129,6 +143,7 @@ export function Results({ matches, routines, selected, strong, onSelect, onClose
             </button>
             <p className="eyebrow">
               {match.excluded ? "Doesn't match your days or equipment" : isBest ? 'Best match' : `${match.score}% match`}
+              {rp && <span className="rp-badge">Hypertrophy block</span>}
             </p>
             <h2 id="routine-name">{t.name}</h2>
             <p className="tagline">{t.tagline}</p>
@@ -140,13 +155,22 @@ export function Results({ matches, routines, selected, strong, onSelect, onClose
               </div>
               <div className="stat">
                 <span>Session</span>
-                <strong>~{sessionMinutes(r)} min</strong>
+                <strong>~{minutes} min</strong>
+                {rp && late > minutes && <small>longest up to ~{late} min late in the block</small>}
               </div>
               <div className="stat">
                 <span>Match</span>
                 <strong>{match.score}%</strong>
               </div>
             </div>
+
+            {long && (
+              <p className="time-warning" role="note">
+                {askedMinutes! >= 90 ? `Some sessions run past ${LONG_SESSION / 60} hours late in the block.` : `Longer than the ${askedMinutes} minutes you picked.`}{' '}
+                Growth depends most on weekly sets per muscle, so this routine keeps enough of them and lets sessions run long, and they
+                grow as your ratings add sets. Training more days a week makes each session shorter.
+              </p>
+            )}
 
             <dl className="specs">
               <div><dt>Split</dt><dd>{t.split}</dd></div>
@@ -155,16 +179,26 @@ export function Results({ matches, routines, selected, strong, onSelect, onClose
               <div><dt>Equipment</dt><dd>{SETUP[r.answers.setup]}</dd></div>
               <div><dt>Exercises a week</dt><dd>{exercisesPerWeek}</dd></div>
               <div>
-                <dt>Sets a week</dt>
+                <dt>{rp ? 'Sets a week to start' : 'Sets a week'}</dt>
                 <dd className="muscles">
                   {topMuscles.map((k) => (
-                    <span key={k}>
-                      {MUSCLE[k]} {sets[k]}
+                    <span key={k} className={shortOf(k) ? 'short' : undefined} title={shortOf(k) ? `Target ${shortOf(k)}: this routine has too few exercises for it` : undefined}>
+                      {label(k as RpMuscle)} {Math.round(sets[k]! * 2) / 2}
+                      {shortOf(k) ? ` of ${shortOf(k)}` : ''}
                     </span>
                   ))}
                 </dd>
               </div>
-              <div className="wide"><dt>Progression</dt><dd>{t.progression}</dd></div>
+              {rp && (
+                <div>
+                  <dt>Mesocycle</dt>
+                  <dd>{RP_WEEKS.map((w) => w.name).join(' → ')}</dd>
+                </div>
+              )}
+              <div className="wide">
+                <dt>Progression</dt>
+                <dd>{t.progression}</dd>
+              </div>
             </dl>
 
             <div className="days">
@@ -185,7 +219,7 @@ export function Results({ matches, routines, selected, strong, onSelect, onClose
                           <em>{EQUIPMENT_NAMES[e.option.equipment]}</em>
                         </span>
                         <span className="ex-rx">
-                          {e.rx.setCount} × {e.rx.repsText}
+                          {e.rx.setCount}{rp ? '+' : ''} × {e.rx.repsText}
                           {e.rx.weight ? ` · ${e.rx.weight.value} ${e.rx.weight.units}` : ''}
                         </span>
                       </li>
@@ -219,6 +253,17 @@ export function Results({ matches, routines, selected, strong, onSelect, onClose
               In the Liftosaur app, go to <b>Choose program → Import from link</b> and paste the import link. Or open it in Liftosaur&apos;s
               web editor to tweak it first.
             </p>
+            {rp && (
+              <p className="howto">
+                Runs on the{' '}
+                <a href={RP_SOURCE_URL} target="_blank" rel="noopener noreferrer">
+                  RP Hypertrophy v4
+                </a>{' '}
+                Liftoscript. Week 1 starts each muscle at about 10 hard sets a week (more for muscles you picked, fewer for ones the
+                routine only maintains), then grows: rate each muscle when Liftosaur asks (-2 to 2) and its previous session gets more or
+                fewer sets next week. Repeat the <b>Accumulation</b> week until you stall or feel run down, then take the <b>Deload</b>.
+              </p>
+            )}
           </div>
         </article>
 
