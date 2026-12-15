@@ -4,3 +4,10 @@ test-results/
 playwright-report/
 .claude/
 *.tsbuildinfo
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.log

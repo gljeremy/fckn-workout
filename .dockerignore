@@ -4,3 +4,9 @@ test-results
 playwright-report
 .git
 .claude
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.log
